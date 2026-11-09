@@ -91,6 +91,9 @@ export default function DuplexMiMoPage() {
   const [currentAgent, setCurrentAgent] = useState(duplexMimoScenario[0].name);
   const [history, setHistory] = useState<RealtimeItem[]>([]);
   const [activity, setActivity] = useState<ActivityItem[]>([]);
+  const [backgroundTask, setBackgroundTask] = useState<{
+    task_id: string; label: string; status: string;
+  } | null>(null);
   const [audioEnabled, setAudioEnabled] = useState(true);
   const audioEnabledRef = useRef(true);
   const [errorMessage, setErrorMessage] = useState('');
@@ -148,6 +151,7 @@ export default function DuplexMiMoPage() {
       return;
     }
     setConnectionState('connecting');
+    setBackgroundTask(null);
     connectingRef.current = true;
     setErrorMessage('');
     const transport = new DuplexMiMoTransport({
@@ -207,6 +211,9 @@ export default function DuplexMiMoPage() {
       });
     });
     session.on('transport_event', (event) => {
+      if (event.type === 'agent.background.status') {
+        setBackgroundTask(event as any);
+      }
       if (event.type === 'agent.mac.m2.options') {
         setM2Options(event as any);
       }
@@ -363,6 +370,7 @@ export default function DuplexMiMoPage() {
     transportRef.current = null;
     await stop();
     setConnectionState('disconnected');
+    setBackgroundTask(null);
     setMacStatus({ enabled: false, connected: false });
     setConfirmation(null);
     setM2Names([]);
@@ -470,6 +478,24 @@ export default function DuplexMiMoPage() {
           </div>
         </div>
       </header>
+
+      {backgroundTask && (
+        <div role="status" aria-live="polite"
+          className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-2 border-l-4 px-5 py-2 text-sm"
+          style={{
+            borderColor: backgroundTask.status === 'running' ? '#ca9a20'
+              : backgroundTask.status === 'failed' ? '#b43b3b' : '#2c8a62',
+            background: backgroundTask.status === 'running' ? '#fff8dc'
+              : backgroundTask.status === 'failed' ? '#fceeee' : '#edf7f0',
+          }}>
+          <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{backgroundTask.label}</span>
+          <span className="shrink-0 text-xs">
+            {backgroundTask.status === 'running' ? '处理中'
+              : backgroundTask.status === 'delivered' ? '已生成回答'
+                : backgroundTask.status === 'failed' ? '处理失败' : '结果已就绪'}
+          </span>
+        </div>
+      )}
 
       <div className="mx-auto grid max-w-[1500px] gap-4 px-5 py-4 lg:grid-cols-[260px_minmax(0,1fr)_340px]">
         <aside className="border border-[#d8dde3] bg-white">

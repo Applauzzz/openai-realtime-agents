@@ -7,6 +7,51 @@ import { z } from 'zod';
 const modulePath = './DuplexMiMoTransport.ts';
 const { DuplexMiMoTransport } = await import(modulePath);
 
+test('real SDK background reasoning survives interrupt alongside blocking tool', { timeout: 3000 }, async () => {
+  const transport = new DuplexMiMoTransport({ url: 'ws://unused' });
+  const sent: any[] = [];
+  const serverEvent = (transport as any).handleServerEvent.bind(transport);
+  (transport as any).sendJson = (event: any) => sent.push(event);
+  transport.connect = async () => {};
+  let release!: (value: string) => void;
+  const held = new Promise<string>((resolve) => { release = resolve; });
+  const agent = new RealtimeAgent({
+    name: 'background-agent', instructions: 'Test background reasoning.',
+    tools: [
+      tool({ name: 'consult_reasoning_model', description: 'reasoning',
+        parameters: z.object({}), execute: async () => held }),
+      tool({ name: 'weather_get', description: 'weather',
+        parameters: z.object({}), execute: async () => '18 degrees' }),
+    ],
+  });
+  const session = new RealtimeSession(agent, { transport, tracingDisabled: true });
+  const errors: unknown[] = [];
+  session.on('error', (error) => errors.push(error));
+  await session.connect({ apiKey: 'local-test' });
+  serverEvent({ type: 'agent.function_call', call_id: 'background',
+    name: 'consult_reasoning_model', arguments: '{}', background: true });
+  transport.interrupt();
+  serverEvent({ type: 'chat.cancelled', turn_id: 1 });
+  const weatherDone = new Promise<void>((resolve) => session.on('agent_tool_end',
+    (_context, _agent, tool) => { if (tool.name === 'weather_get') resolve(); }));
+  serverEvent({ type: 'agent.function_call', call_id: 'weather',
+    name: 'weather_get', arguments: '{}' });
+  await weatherDone;
+  assert.equal(sent.some((e) => e.call_id === 'weather' && e.output === '18 degrees'), true);
+  assert.equal(sent.some((e) => e.call_id === 'background' && e.output), false);
+  const reasoningDone = new Promise<void>((resolve) => session.on('agent_tool_end',
+    (_context, _agent, tool) => { if (tool.name === 'consult_reasoning_model') resolve(); }));
+  release('analysis result');
+  await reasoningDone;
+  assert.equal(sent.some((e) => e.call_id === 'background' && e.output === 'analysis result'), true);
+  assert.deepEqual(errors, []);
+  serverEvent({ type: 'agent.function_call', call_id: 'disconnected',
+    name: 'consult_reasoning_model', arguments: '{}', background: true });
+  session.close();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(sent.some((e) => e.call_id === 'disconnected' && e.output), false);
+});
+
 test('maps accepted audio and retained interruption into SDK history', () => {
   const transport = new DuplexMiMoTransport({
     url: 'ws://unused',

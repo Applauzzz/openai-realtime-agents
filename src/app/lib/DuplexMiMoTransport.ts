@@ -42,7 +42,7 @@ export class DuplexMiMoTransport extends OpenAIRealtimeBase {
   private currentResponseId: string | null = null;
   private currentItemId: string | null = null;
   private currentText = '';
-  private toolCalls = new Map<string, { name: string; arguments: string }>();
+  private toolCalls = new Map<string, { name: string; arguments: string; background: boolean }>();
   private macPending = new Map<string, {
     resolve: (output: string) => void;
     reject: (error: Error) => void;
@@ -131,7 +131,7 @@ export class DuplexMiMoTransport extends OpenAIRealtimeBase {
         }
         throw new Error('Unsupported duplex MiMo conversation item: ' + event.item?.type);
       case 'response.cancel':
-        this.cancelMacCalls();
+        this.cancelMacCalls(true);
         this.sendJson({ type: 'response.cancel' });
         return;
       default:
@@ -259,7 +259,7 @@ export class DuplexMiMoTransport extends OpenAIRealtimeBase {
   }
 
   interrupt(): void {
-    this.cancelMacCalls();
+    this.cancelMacCalls(true);
     this.sendJson({ type: 'response.cancel' });
     this.emit('audio_interrupted');
   }
@@ -359,7 +359,7 @@ export class DuplexMiMoTransport extends OpenAIRealtimeBase {
         return;
       case 'chat.cancelled':
       case 'tts.cancelled':
-        this.cancelMacCalls();
+        this.cancelMacCalls(true);
         if (this.currentItemId && this.currentText) {
           if (event.retained && !this.currentText.endsWith('⏸')) {
             this.currentText += '⏸';
@@ -371,6 +371,7 @@ export class DuplexMiMoTransport extends OpenAIRealtimeBase {
       case 'agent.function_call': {
         this.toolCalls.set(event.call_id, {
           name: event.name, arguments: event.arguments,
+          background: event.background === true && event.name === 'consult_reasoning_model',
         });
         const item = {
           itemId: event.call_id,
@@ -407,8 +408,10 @@ export class DuplexMiMoTransport extends OpenAIRealtimeBase {
     }
   }
 
-  private cancelMacCalls() {
-    this.toolCalls.clear();
+  private cancelMacCalls(preserveBackground = false) {
+    for (const [id, call] of this.toolCalls) {
+      if (!preserveBackground || !call.background) this.toolCalls.delete(id);
+    }
     for (const pending of this.macPending.values()) {
       clearTimeout(pending.timer);
       pending.reject(new Error('Mac call interrupted'));
