@@ -309,7 +309,7 @@ export class DuplexMiMoTransport extends OpenAIRealtimeBase {
         this.currentResponseId = 'response-' + event.turn_id;
         this.currentItemId = 'assistant-' + event.turn_id;
         this.currentText = '';
-        this.emit('item_update', {
+        if (!event.result_only) this.emit('item_update', {
           itemId: 'user-' + event.turn_id,
           type: 'message',
           role: 'user',

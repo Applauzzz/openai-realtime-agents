@@ -87,6 +87,14 @@ test('maps accepted audio and retained interruption into SDK history', () => {
   assert.equal(items.at(-1)?.status, 'incomplete');
   assert.equal(items.at(-1)?.content[0].transcript, '未完成回答⏸');
   assert.equal(interrupted, true);
+  items.length = 0;
+  serverEvent({ type: 'chat.started', turn_id: 8, result_only: true });
+  assert.equal(items.length, 0);
+  serverEvent({ type: 'chat.delta', turn_id: 8, delta: '商家已接单。' });
+  serverEvent({ type: 'chat.done', turn_id: 8, text: '商家已接单。' });
+  assert.equal(items.every((item) => item.role === 'assistant'), true);
+  assert.equal(items.at(-1)?.status, 'completed');
+  assert.equal(items.at(-1)?.itemId, 'assistant-8');
 });
 
 test('real SDK dynamically registers and completes session-local Mac echo', { timeout: 3000 }, async () => {

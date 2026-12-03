@@ -17,6 +17,8 @@ export function useDuplexMedia() {
   const [cameraEnabled, setCameraEnabled] = useState(false);
   const cameraEnabledRef = useRef(false);
   const [inputLevel, setInputLevel] = useState(0);
+  const [microphoneEnabled, setMicrophoneEnabledState] = useState(true);
+  const microphoneEnabledRef = useRef(true);
   const transportRef = useRef<DuplexMiMoTransport | null>(null);
   const inputContextRef = useRef<AudioContext | null>(null);
   const inputStreamRef = useRef<MediaStream | null>(null);
@@ -84,6 +86,7 @@ export function useDuplexMedia() {
           autoGainControl: true,
         },
       });
+      stream.getAudioTracks().forEach(track => { track.enabled = microphoneEnabledRef.current; });
       const context = new AudioContext();
       transport.setInputSampleRate(context.sampleRate);
       await context.audioWorklet.addModule('/duplex_pcm_capture.js');
@@ -96,6 +99,7 @@ export function useDuplexMedia() {
       const targetSamples = Math.round(context.sampleRate * AUDIO_CHUNK_MS / 1000);
       capture.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
         const chunk = new Int16Array(event.data);
+        if (!microphoneEnabledRef.current) chunk.fill(0);
         pendingRef.current.push(chunk);
         pendingSamplesRef.current += chunk.length;
         let peak = 0;
@@ -116,6 +120,15 @@ export function useDuplexMedia() {
       throw error;
     }
   }, [flushAudio, mediaState]);
+
+  const setMicrophoneEnabled = useCallback((enabled: boolean) => {
+    microphoneEnabledRef.current = enabled;
+    setMicrophoneEnabledState(enabled);
+    inputStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = enabled; });
+    pendingRef.current = [];
+    pendingSamplesRef.current = 0;
+    setInputLevel(0);
+  }, []);
 
   const stopCamera = useCallback(() => {
     cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -213,6 +226,8 @@ export function useDuplexMedia() {
     mediaState,
     cameraEnabled,
     inputLevel,
+    microphoneEnabled,
+    setMicrophoneEnabled,
     videoRef,
     start,
     stop,

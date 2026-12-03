@@ -126,6 +126,8 @@ export default function DuplexMiMoPage() {
     mediaState,
     cameraEnabled,
     inputLevel,
+    microphoneEnabled,
+    setMicrophoneEnabled,
     videoRef,
     start,
     stop,
@@ -273,7 +275,7 @@ export default function DuplexMiMoPage() {
           setErrorMessage(String(event.message));
         }
       }
-      if (event.type === 'chat.started') {
+      if (event.type === 'chat.started' && !event.result_only) {
         const frameCount = Number(event.video_frame_count ?? 0);
         appendActivity({
           id: crypto.randomUUID(),
@@ -533,6 +535,18 @@ export default function DuplexMiMoPage() {
                 />
               </div>
             </div>
+
+            <button
+              type="button"
+              aria-pressed={!microphoneEnabled}
+              title={microphoneEnabled ? '屏蔽麦克风输入' : '恢复麦克风输入'}
+              onClick={() => setMicrophoneEnabled(!microphoneEnabled)}
+              className={'flex h-9 w-full items-center justify-center gap-2 rounded-md border text-sm '
+                + (microphoneEnabled ? 'border-[#cfd5db] bg-white' : 'border-[#b43b3b] bg-[#fceeee] text-[#b43b3b]')}
+            >
+              {microphoneEnabled ? <Mic size={16} /> : <MicOff size={16} />}
+              {microphoneEnabled ? '屏蔽麦克风' : '恢复麦克风'}
+            </button>
 
             <button
               type="button"
